@@ -44,11 +44,11 @@ Update the values in deploy.sh for your AWS account details.
   | SES_FROM      | SES Verified Sender Email                              |
   | SES_REGION    | SES Region                                             |
   | COST_TAGS     | List Of Cost Tag Keys (comma separated)                |
-  | CURRENT_MONTH | true / false for if report does current partial month  |
+  | CURRENT_MONTH | true / false for if report does current partial month (case-insensitive)  |
   | DAY_MONTH     | When to schedule a run. 6, for the 6th by default      |
   | TAG_KEY       | Provide tag key e.g. Name                              |
   | TAG_VALUE_FILTER       | Provide tag value to filter e.g. Prod*        |
-  | LAST_MONTH_ONLY         | Specify true if you wish to generate for only last month  |
+  | LAST_MONTH_ONLY         | Set to "true" (case-insensitive) to generate for only last month  |
 
 And then run `sh deploy.sh`
 
