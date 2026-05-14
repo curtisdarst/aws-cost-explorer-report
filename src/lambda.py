@@ -23,20 +23,16 @@ A script, for local or lambda use, to generate CostExplorer excel graphs
 
 """
 
-from __future__ import print_function
-
 __author__ = "David Faulkner"
 __version__ = "0.1.3"
 __license__ = "MIT No Attribution"
 
 import os
-import sys
-# Required to load modules from vendored subfolder (for clean development env)
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "./vendored"))
-
-import boto3
 import datetime
 import logging
+from typing import Any, Optional
+
+import boto3
 import pandas as pd
 #For date
 from dateutil.relativedelta import relativedelta
@@ -46,49 +42,36 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import COMMASPACE, formatdate
 
-#GLOBALS
-SES_REGION = os.environ.get('SES_REGION')
-if not SES_REGION:
-    SES_REGION="us-east-1"
-ACCOUNT_LABEL = os.environ.get('ACCOUNT_LABEL')
-if not ACCOUNT_LABEL:
-    ACCOUNT_LABEL = 'Email'
-    
-CURRENT_MONTH = os.environ.get('CURRENT_MONTH')
-if CURRENT_MONTH == "true":
-    CURRENT_MONTH = True
-else:
-    CURRENT_MONTH = False
+logger = logging.getLogger(__name__)
 
-LAST_MONTH_ONLY = os.environ.get("LAST_MONTH_ONLY")
+#GLOBALS
+SES_REGION = os.environ.get('SES_REGION', 'us-east-1')
+ACCOUNT_LABEL = os.environ.get('ACCOUNT_LABEL', 'Email')
+CURRENT_MONTH = os.environ.get('CURRENT_MONTH', '').lower() == 'true'
+LAST_MONTH_ONLY = os.environ.get('LAST_MONTH_ONLY', '').lower() == 'true'
 
 #Default exclude support, as for Enterprise Support
-#as support billing is finalised later in month so skews trends    
-INC_SUPPORT = os.environ.get('INC_SUPPORT')
-if INC_SUPPORT == "true":
-    INC_SUPPORT = True
-else:
-    INC_SUPPORT = False
+#as support billing is finalised later in month so skews trends
+INC_SUPPORT = os.environ.get('INC_SUPPORT', '').lower() == 'true'
 
-#Default include taxes    
-INC_TAX = os.environ.get('INC_TAX')
-if INC_TAX == "false":
-    INC_TAX = False
-else:
-    INC_TAX = True
+#Default include taxes
+INC_TAX = os.environ.get('INC_TAX', '').lower() != 'false'
 
 TAG_VALUE_FILTER = os.environ.get('TAG_VALUE_FILTER') or '*'
 TAG_KEY = os.environ.get('TAG_KEY')
 
+
 class CostExplorer:
-    """Retrieves BillingInfo checks from CostExplorer API
+    """Retrieves BillingInfo checks from CostExplorer API.
+
     >>> costexplorer = CostExplorer()
     >>> costexplorer.addReport(GroupBy=[{"Type": "DIMENSION","Key": "SERVICE"}])
     >>> costexplorer.generateExcel()
-    """    
-    def __init__(self, CurrentMonth=False):
+    """
+    def __init__(self, CurrentMonth: bool = False) -> None:
+        """Initialize CostExplorer with date ranges and account info."""
         #Array of reports ready to be output to Excel.
-        self.reports = []
+        self.reports: list[dict[str, Any]] = []
         self.client = boto3.client('ce', region_name='us-east-1')
         self.end = datetime.date.today().replace(day=1)
         self.riend = datetime.date.today()
@@ -105,12 +88,13 @@ class CostExplorer:
         self.sixmonth = (datetime.date.today() - relativedelta(months=+6)).replace(day=1) #1st day of month 6 months ago, so RI util has savings values
         try:
             self.accounts = self.getAccounts()
-        except:
-            logging.exception("Getting Account names failed")
+        except Exception:
+            logger.exception("Getting Account names failed")
             self.accounts = {}
-        
-    def getAccounts(self):
-        accounts = {}
+
+    def getAccounts(self) -> dict[str, dict[str, Any]]:
+        """Retrieve all AWS Organization accounts as a dict keyed by account ID."""
+        accounts: dict[str, dict[str, Any]] = {}
         client = boto3.client('organizations', region_name='us-east-1')
         paginator = client.get_paginator('list_accounts')
         response_iterator = paginator.paginate()
@@ -118,9 +102,13 @@ class CostExplorer:
             for acc in response['Accounts']:
                 accounts[acc['Id']] = acc
         return accounts
-    
-    def addRiReport(self, Name='RICoverage', Savings=False, PaymentOption='PARTIAL_UPFRONT', Service='Amazon Elastic Compute Cloud - Compute'): #Call with Savings True to get Utilization report in dollar savings
-        type = 'chart' #other option table
+
+    def addRiReport(self, Name: str = 'RICoverage', Savings: bool = False, PaymentOption: str = 'PARTIAL_UPFRONT', Service: str = 'Amazon Elastic Compute Cloud - Compute') -> None:
+        """Add a Reserved Instance report (coverage, utilization, or recommendation).
+
+        Call with Savings=True to get Utilization report in dollar savings.
+        """
+        report_type = 'chart' #other option table
         if Name == "RICoverage":
             results = []
             response = self.client.get_reservation_coverage(
@@ -198,10 +186,10 @@ class CostExplorer:
                 df.set_index("date", inplace= True)
                 df = df.fillna(0.0)
                 df = df.T
-                type = 'chart'
+                report_type = 'chart'
             else:
                 df = pd.DataFrame(rows)
-                type = 'table' #Dont try chart empty result
+                report_type = 'table' #Dont try chart empty result
         elif Name == 'RIRecommendation':
             results = []
             response = self.client.get_reservation_purchase_recommendation(
@@ -245,15 +233,31 @@ class CostExplorer:
                     
             df = pd.DataFrame(rows)
             df = df.fillna(0.0)
-            type = 'table' #Dont try chart this
-        self.reports.append({'Name':Name,'Data':df, 'Type':type})
-            
-    def addLinkedReports(self, Name='RI_{}',PaymentOption='PARTIAL_UPFRONT'):
+            report_type = 'table' #Dont try chart this
+        self.reports.append({'Name':Name,'Data':df, 'Type':report_type})
+
+    def addLinkedReports(self, Name: str = 'RI_{}', PaymentOption: str = 'PARTIAL_UPFRONT') -> None:
+        """Add linked account RI reports (placeholder for future implementation)."""
         pass
-            
-    def addReport(self, Name="Default",GroupBy=[{"Type": "DIMENSION","Key": "SERVICE"},], 
-    Style='Total', NoCredits=True, CreditsOnly=False, RefundOnly=False, UpfrontOnly=False, IncSupport=False, IncTax=True):
-        type = 'chart' #other option table
+
+    def addReport(self, Name: str = "Default", GroupBy: Optional[list[dict[str, str]]] = None,
+    Style: str = 'Total', NoCredits: bool = True, CreditsOnly: bool = False, RefundOnly: bool = False, UpfrontOnly: bool = False, IncSupport: bool = False, IncTax: bool = True) -> None:
+        """Add a cost and usage report with the specified grouping and style.
+
+        Args:
+            Name: The sheet name for this report in the Excel output.
+            GroupBy: Cost Explorer GroupBy dimensions.
+            Style: 'Total' for raw values or 'Change' for month-over-month deltas.
+            NoCredits: Whether to exclude credits from the report.
+            CreditsOnly: Only show credits.
+            RefundOnly: Only show refunds.
+            UpfrontOnly: Only show upfront RI costs.
+            IncSupport: Whether to include AWS Support charges.
+            IncTax: Whether to include tax charges.
+        """
+        if GroupBy is None:
+            GroupBy = [{"Type": "DIMENSION", "Key": "SERVICE"}]
+        report_type = 'chart' #other option table
         results = []
         if not NoCredits:
             response = self.client.get_cost_and_usage(
@@ -279,7 +283,10 @@ class CostExplorer:
                 Dimensions={"Dimensions": {"Key": "RECORD_TYPE","Values": ["Refund",]}}
             if UpfrontOnly:
                 Dimensions={"Dimensions": {"Key": "RECORD_TYPE","Values": ["Upfront",]}}
-            if "Not" in Dimensions and (not INC_TAX or not IncTax): #If filtering Record_Types and Tax excluded
+            # When filtering with "Not" and tax is excluded (INC_TAX=False or IncTax=False),
+            # add "Tax" to the exclusion list so it gets filtered out along with
+            # Credits/Refunds/Upfront.
+            if "Not" in Dimensions and (not INC_TAX or not IncTax):
                 Dimensions["Not"]["Dimensions"]["Values"].append("Tax")
 
             tagValues = None
@@ -363,43 +370,42 @@ class CostExplorer:
                     for i in row.index:
                         try:
                             df.at[index,i] = dfc.at[index,i] - dfc.at[lastindex,i]
-                        except:
-                            logging.exception("Error")
+                        except Exception:
+                            logger.exception("Error")
                             df.at[index,i] = 0
                 lastindex = index
         df = df.T
         df = df.sort_values(sort, ascending=False)
-        self.reports.append({'Name':Name,'Data':df, 'Type':type})
-        
-        
-    def generateExcel(self):
-        # Create a Pandas Excel writer using XlsxWriter as the engine.\
+        self.reports.append({'Name':Name,'Data':df, 'Type':report_type})
+
+    def generateExcel(self) -> None:
+        """Generate the Excel report file with charts and optionally upload/email it."""
+        # Create a Pandas Excel writer using XlsxWriter as the engine.
         os.chdir('/tmp')
-        writer = pd.ExcelWriter('cost_explorer_report.xlsx', engine='xlsxwriter')
-        workbook = writer.book
-        for report in self.reports:
-            print(report['Name'],report['Type'])
-            report['Data'].to_excel(writer, sheet_name=report['Name'])
-            worksheet = writer.sheets[report['Name']]
-            if report['Type'] == 'chart':
-                
-                # Create a chart object.
-                chart = workbook.add_chart({'type': 'column', 'subtype': 'stacked'})
-                
-                
-                chartend=12
-                if CURRENT_MONTH:
-                    chartend=13
-                for row_num in range(1, len(report['Data']) + 1):
-                    chart.add_series({
-                        'name':       [report['Name'], row_num, 0],
-                        'categories': [report['Name'], 0, 1, 0, chartend],
-                        'values':     [report['Name'], row_num, 1, row_num, chartend],
-                    })
-                chart.set_y_axis({'label_position': 'low'})
-                chart.set_x_axis({'label_position': 'low'})
-                worksheet.insert_chart('O2', chart, {'x_scale': 2.0, 'y_scale': 2.0})
-        writer.save()
+        with pd.ExcelWriter('cost_explorer_report.xlsx', engine='xlsxwriter') as writer:
+            workbook = writer.book
+            for report in self.reports:
+                print(report['Name'], report['Type'])
+                report['Data'].to_excel(writer, sheet_name=report['Name'])
+                worksheet = writer.sheets[report['Name']]
+                if report['Type'] == 'chart':
+                    
+                    # Create a chart object.
+                    chart = workbook.add_chart({'type': 'column', 'subtype': 'stacked'})
+                    
+                    
+                    chartend=12
+                    if CURRENT_MONTH:
+                        chartend=13
+                    for row_num in range(1, len(report['Data']) + 1):
+                        chart.add_series({
+                            'name':       [report['Name'], row_num, 0],
+                            'categories': [report['Name'], 0, 1, 0, chartend],
+                            'values':     [report['Name'], row_num, 1, row_num, chartend],
+                        })
+                    chart.set_y_axis({'label_position': 'low'})
+                    chart.set_x_axis({'label_position': 'low'})
+                    worksheet.insert_chart('O2', chart, {'x_scale': 2.0, 'y_scale': 2.0})
         
         #Time to deliver the file to S3
         if os.environ.get('S3_BUCKET'):
@@ -419,7 +425,7 @@ class CostExplorer:
                     fil.read(),
                     Name="cost_explorer_report.xlsx"
                 )
-            part['Content-Disposition'] = 'attachment; filename="%s"' % "cost_explorer_report.xlsx"
+            part['Content-Disposition'] = 'attachment; filename="cost_explorer_report.xlsx"'
             msg.attach(part)
             #SES Sending
             ses = boto3.client('ses', region_name=SES_REGION)
@@ -430,7 +436,8 @@ class CostExplorer:
             )     
 
 
-def main_handler(event=None, context=None): 
+def main_handler(event: Optional[dict[str, Any]] = None, context: Optional[Any] = None) -> str:
+    """AWS Lambda entry point for generating the Cost Explorer report."""
     costexplorer = CostExplorer(CurrentMonth=False)
     #Default addReport has filter to remove Support / Credits / Refunds / UpfrontRI / Tax
     #Overall Billing Reports
@@ -451,8 +458,8 @@ def main_handler(event=None, context=None):
     if os.environ.get('COST_TAGS'): #Support for multiple/different Cost Allocation tags
         for tagkey in os.environ.get('COST_TAGS').split(','):
             tabname = tagkey.replace(":",".") #Remove special chars from Excel tabname
-            costexplorer.addReport(Name="{}".format(tabname)[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Total')
-            costexplorer.addReport(Name="Change-{}".format(tabname)[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Change')
+            costexplorer.addReport(Name=tabname[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Total')
+            costexplorer.addReport(Name=f"Change-{tabname}"[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Change')
     #RI Reports
     try:
         costexplorer.addRiReport(Name="RICoverage")

@@ -44,19 +44,19 @@ Update the values in deploy.sh for your AWS account details.
   | SES_FROM      | SES Verified Sender Email                              |
   | SES_REGION    | SES Region                                             |
   | COST_TAGS     | List Of Cost Tag Keys (comma separated)                |
-  | CURRENT_MONTH | true / false for if report does current partial month  |
+  | CURRENT_MONTH | true / false for if report does current partial month (case-insensitive)  |
   | DAY_MONTH     | When to schedule a run. 6, for the 6th by default      |
   | TAG_KEY       | Provide tag key e.g. Name                              |
   | TAG_VALUE_FILTER       | Provide tag value to filter e.g. Prod*        |
-  | LAST_MONTH_ONLY         | Specify true if you wish to generate for only last month  |
+  | LAST_MONTH_ONLY         | Set to "true" (case-insensitive) to generate for only last month  |
 
 And then run `sh deploy.sh`
 
 ## Deploy Manually (Lambda Console)
 
-1. Create a lambda function (python 3.8 runtime), and update the code to the contents of src/lambda.py
+1. Create a lambda function (python 3.12 runtime), and update the code to the contents of src/lambda.py
 2. Create a lambda IAM execution role with ce:, ses:, s3:, organizations:ListAccounts
-3. Configure the dependency layer: arn:aws:lambda:us-east-1:749981256976:layer:CostExplorerReportLayer:1
+3. Build and configure your own Lambda layer using `sh build.sh`, then upload the resulting layer.zip
 4. Update ENV Variables in Lambda console
    * Details in table above. 
 5. Create a trigger (CloudWatch Event)
