@@ -47,15 +47,15 @@ logger = logging.getLogger(__name__)
 #GLOBALS
 SES_REGION = os.environ.get('SES_REGION', 'us-east-1')
 ACCOUNT_LABEL = os.environ.get('ACCOUNT_LABEL', 'Email')
-CURRENT_MONTH = os.environ.get('CURRENT_MONTH') == 'true'
-LAST_MONTH_ONLY = os.environ.get('LAST_MONTH_ONLY') == 'true'
+CURRENT_MONTH = os.environ.get('CURRENT_MONTH', '').lower() == 'true'
+LAST_MONTH_ONLY = os.environ.get('LAST_MONTH_ONLY', '').lower() == 'true'
 
 #Default exclude support, as for Enterprise Support
 #as support billing is finalised later in month so skews trends
-INC_SUPPORT = os.environ.get('INC_SUPPORT') == 'true'
+INC_SUPPORT = os.environ.get('INC_SUPPORT', '').lower() == 'true'
 
 #Default include taxes
-INC_TAX = os.environ.get('INC_TAX') != 'false'
+INC_TAX = os.environ.get('INC_TAX', '').lower() != 'false'
 
 TAG_VALUE_FILTER = os.environ.get('TAG_VALUE_FILTER') or '*'
 TAG_KEY = os.environ.get('TAG_KEY')
@@ -240,7 +240,7 @@ class CostExplorer:
         """Add linked account RI reports (placeholder for future implementation)."""
         pass
 
-    def addReport(self, Name: str = "Default", GroupBy: list[dict[str, str]] = [{"Type": "DIMENSION","Key": "SERVICE"}],
+    def addReport(self, Name: str = "Default", GroupBy: Optional[list[dict[str, str]]] = None,
     Style: str = 'Total', NoCredits: bool = True, CreditsOnly: bool = False, RefundOnly: bool = False, UpfrontOnly: bool = False, IncSupport: bool = False, IncTax: bool = True) -> None:
         """Add a cost and usage report with the specified grouping and style.
 
@@ -255,6 +255,8 @@ class CostExplorer:
             IncSupport: Whether to include AWS Support charges.
             IncTax: Whether to include tax charges.
         """
+        if GroupBy is None:
+            GroupBy = [{"Type": "DIMENSION", "Key": "SERVICE"}]
         report_type = 'chart' #other option table
         results = []
         if not NoCredits:
@@ -456,7 +458,7 @@ def main_handler(event: Optional[dict[str, Any]] = None, context: Optional[Any] 
     if os.environ.get('COST_TAGS'): #Support for multiple/different Cost Allocation tags
         for tagkey in os.environ.get('COST_TAGS').split(','):
             tabname = tagkey.replace(":",".") #Remove special chars from Excel tabname
-            costexplorer.addReport(Name=f"{tabname}"[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Total')
+            costexplorer.addReport(Name=tabname[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Total')
             costexplorer.addReport(Name=f"Change-{tabname}"[:31], GroupBy=[{"Type": "TAG","Key": tagkey}],Style='Change')
     #RI Reports
     try:
