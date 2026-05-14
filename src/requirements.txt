@@ -1,4 +1,4 @@
-requests
-xlsxwriter
-pandas
-numpy
+xlsxwriter>=3.1
+pandas>=2.0
+numpy>=1.26
+python-dateutil

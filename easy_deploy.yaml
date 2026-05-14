@@ -36,9 +36,9 @@ Resources:
     Properties:
       ContentUri: s3://aws-cost-explorer-report-release/layer.zip
       CompatibleRuntimes:
-        - python3.8
+        - python3.12
     Metadata:
-      BuildMethod: python3.8
+      BuildMethod: python3.12
 
   CostExplorerReport:
     Type: AWS::Serverless::Function
@@ -48,7 +48,7 @@ Resources:
       MemorySize: 256
       Timeout: 60
       Handler: lambda.main_handler
-      Runtime: python3.8
+      Runtime: python3.12
       CodeUri: s3://aws-cost-explorer-report-release/lambda.zip
       Layers:
       - Ref: CostExplorerReportLayer
