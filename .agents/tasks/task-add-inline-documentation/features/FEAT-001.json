@@ -1,0 +1,32 @@
+{
+  "id": "FEAT-001",
+  "type": "docs",
+  "description": "Add comprehensive inline documentation to src/lambda.py - the main Lambda handler. This is the most important file in the project and needs rich docstrings and inline comments so a junior developer can understand the code.",
+  "status": "completed",
+  "steps": [
+    "Add a comprehensive module-level docstring to src/lambda.py that explains: what the Lambda does (generates Excel cost reports from AWS Cost Explorer API), how it is triggered (CloudWatch scheduled event or manual invocation), what outputs it produces (Excel file to S3 and/or email via SES), and what environment variables configure it (list all env vars with descriptions).",
+    "Add inline comments to the GLOBALS section (lines ~40-70) explaining what each environment variable controls, what the defaults are, and why certain defaults were chosen (e.g., why support is excluded by default - because Enterprise Support billing is finalized later in the month and skews trends).",
+    "Add a comprehensive class-level docstring to the CostExplorer class explaining its purpose, lifecycle (instantiate -> add reports -> generate Excel), key attributes (self.reports, self.client, self.start, self.end, self.accounts), and how date ranges work.",
+    "Add a docstring to __init__ explaining each date variable: self.end (report end date), self.riend (RI report end), self.start (report start - 12 months back), self.ristart (RI start - 11 months), self.sixmonth (6 months for RI savings). Add inline comments for the date calculations.",
+    "Add a docstring to getAccounts() explaining it fetches AWS Organization account list for mapping account IDs to friendly names, handles pagination, and returns a dict keyed by account ID.",
+    "Add a docstring to addRiReport() explaining the three RI report types it supports (RICoverage, RIUtilization/Savings, RIRecommendation), what each produces, and the parameters. Add inline comments to each branch explaining the data transformation from API response to DataFrame.",
+    "Add a docstring to addReport() explaining it is the main report generation method - it queries Cost Explorer API with filters and groupings, transforms results into a pandas DataFrame, and appends to self.reports. Add inline comments explaining: the Filter construction logic (how NoCredits/CreditsOnly/RefundOnly/UpfrontOnly/IncSupport/IncTax interact), the TAG_KEY filtering, pagination handling, the row-building loop (how account IDs get mapped to names), and the Style='Change' month-over-month calculation.",
+    "Add a docstring to generateExcel() explaining it creates the final Excel workbook with charts, uploads to S3 if configured, and emails via SES if configured. Add inline comments explaining: the XlsxWriter chart creation loop, how chartend relates to CURRENT_MONTH, the S3 upload section, and the email construction/sending section.",
+    "Add a docstring to main_handler() explaining it is the Lambda entry point, orchestrates the full report generation by creating a CostExplorer instance and adding all standard reports. Add inline comments grouping the report additions (billing summary reports, service/account/region breakdowns, cost tag reports, RI reports)."
+  ],
+  "acceptance_criteria": [
+    "Every method in CostExplorer class has a docstring explaining purpose, parameters, and return value",
+    "The module-level docstring lists all environment variables with descriptions",
+    "Key logic blocks (filter construction, date calculations, DataFrame transformations, chart creation) have inline comments",
+    "A junior developer reading the file can understand the data flow from API call to Excel output without external documentation",
+    "Python syntax remains valid (verified with py_compile)",
+    "No functional code changes - only comments and docstrings added"
+  ],
+  "verification": [
+    "python3 -c \"import py_compile; py_compile.compile('src/lambda.py', doraise=True)\"",
+    "grep -c 'def ' src/lambda.py to confirm no functions were removed",
+    "grep -c '\"\"\"' src/lambda.py to confirm docstrings were added (should be significantly more than original 2)"
+  ],
+  "blocked_reason": null,
+  "findings": "Successfully added documentation. py_compile validates syntax. 16 triple-quote markers (8 docstrings) added. All 7 function definitions preserved unchanged. No functional code changes. Review follow-up: added docstring to addLinkedReports stub explaining it is a placeholder for future per-account RI reports."
+}
