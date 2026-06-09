@@ -1,0 +1,33 @@
+{
+  "id": "FEAT-002",
+  "type": "docs",
+  "description": "Add comprehensive inline documentation to all infrastructure files: shell scripts (build.sh, deploy.sh, src/build_package.sh), Dockerfile, and CloudFormation/SAM templates (src/sam.yaml, easy_deploy.yaml). Each file should have a header comment block and inline comments explaining each step.",
+  "status": "completed",
+  "steps": [
+    "Add a header comment block to build.sh explaining: purpose (builds the Lambda layer containing Python dependencies using Docker), prerequisites (Docker must be installed and running), what it produces (bin/layer.zip and bin/lambda.zip via Docker volume mount), and how it fits in the deployment workflow (run this before deploy.sh if you want fresh dependencies). Add inline comments for each command.",
+    "Add a header comment block to deploy.sh explaining: purpose (deploys the Lambda function and all AWS resources using SAM/CloudFormation), prerequisites (AWS CLI configured, S3 bucket created, SES sender verified), the deployment flow (package layer -> upload to S3 -> deploy CloudFormation stack). Add inline comments for each variable explaining what it configures and valid values. Add comments explaining the fallback logic that downloads pre-built zips if bin/lambda.zip does not exist. Add comments for the aws cloudformation package and deploy commands explaining what each flag does.",
+    "Add a header comment block to src/build_package.sh explaining: purpose (runs inside the Docker container to package the Lambda layer and code into zip files), context (this script is executed by the Docker CMD in Dockerfile, not directly), what /vol maps to (the host's bin/ directory via Docker volume mount). Add inline comments for each zip command explaining what goes into each zip.",
+    "Add comments to Dockerfile explaining: the base image choice (Amazon Linux 2 matches Lambda runtime environment), the python3.8 installation steps (why amazon-linux-extras is needed), the COPY and pip install steps (installs dependencies into a python/ subdirectory structure required by Lambda layers), and the CMD (runs build_package.sh to create the zip artifacts).",
+    "Add comments to src/sam.yaml explaining: the overall template purpose (SAM template for deploying the Cost Explorer Report Lambda with all supporting resources), each Parameter (what it configures and why the default was chosen), the CostExplorerReportLayer resource (what a Lambda layer is and why it is separate from the function code), the CostExplorerReport function resource (how Handler/Runtime/CodeUri/Layers work together, what the environment variables control, how the cron schedule works), and the IAM Role (what each policy statement allows and why it is needed).",
+    "Add comments to easy_deploy.yaml explaining: the overall purpose (one-click CloudFormation deployment using pre-built artifacts from S3, no Docker/build step needed), how it differs from the SAM deploy path (uses pre-hosted S3 artifacts instead of local builds), each Parameter, each Resource and its purpose, and the IAM Role policies."
+  ],
+  "acceptance_criteria": [
+    "Each shell script has a header comment block (3-10 lines) explaining purpose, prerequisites, and outputs",
+    "Each line or logical group in shell scripts has an inline comment",
+    "Dockerfile has comments for each instruction explaining the why, not just the what",
+    "SAM template (src/sam.yaml) has comments explaining each resource and key properties",
+    "easy_deploy.yaml has comments explaining each resource and how it differs from the SAM template",
+    "No functional changes to any file - only comments added",
+    "Shell script syntax remains valid (verified with bash -n)",
+    "YAML files remain valid (verified with Python yaml.safe_load)"
+  ],
+  "verification": [
+    "bash -n build.sh",
+    "bash -n deploy.sh",
+    "bash -n src/build_package.sh",
+    "python3 -c \"import yaml; yaml.safe_load(open('src/sam.yaml'))\"",
+    "python3 -c \"import yaml; yaml.safe_load(open('easy_deploy.yaml'))\""
+  ],
+  "blocked_reason": null,
+  "findings": "All 6 infrastructure files documented with header blocks and inline comments. Shell scripts validated with bash -n. YAML files validated with ruamel.yaml (PyYAML not available but ruamel.yaml works). 344 lines of documentation added, 15 lines removed (replaced with expanded versions). No functional changes. Review follow-up: added clarifying comment to SES_TO variable in deploy.sh explaining the mapping through SAM parameter SESSendTo to the Lambda runtime env var SES_SEND."
+}
