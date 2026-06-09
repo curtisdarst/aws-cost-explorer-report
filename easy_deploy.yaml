@@ -1,36 +1,91 @@
+# =============================================================================
+# Easy Deploy Template - One-Click CloudFormation Deployment
+# =============================================================================
+# Purpose:
+#   A standalone CloudFormation template that deploys the Cost Explorer Report
+#   Lambda using pre-built artifacts hosted on a public S3 bucket. This allows
+#   deployment without Docker, build tools, or running build.sh/deploy.sh.
+#
+# How it differs from src/sam.yaml:
+#   - src/sam.yaml uses local file paths (../bin/layer.zip, ../bin/lambda.zip)
+#     that get uploaded to YOUR S3 bucket during `aws cloudformation package`.
+#   - This template points directly to pre-built artifacts on a public S3 bucket
+#     (s3://aws-cost-explorer-report-release/), so no build step is required.
+#   - You can deploy this directly from the AWS CloudFormation console or CLI
+#     without any local tooling beyond the AWS console/CLI itself.
+#
+# Usage:
+#   Deploy via AWS Console: Create Stack -> Upload this template -> Fill parameters
+#   Deploy via CLI: aws cloudformation deploy --template-file easy_deploy.yaml ...
+# =============================================================================
+
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
+
+# =============================================================================
+# Parameters - Configuration values provided at stack creation/update time
+# =============================================================================
 Parameters:
+  # Email address authorized to send via SES in this AWS account.
+  # If left blank, the Lambda will skip sending email reports.
   SESSendFrom:
     Type: String
     Description: Email thats authorised in this account for SES sending. Will not email
       if blank
+
+  # Comma-separated list of recipient email addresses for the cost report.
   SESSendTo:
     Type: String
     Description: List of comma seperated emails to send to
+
+  # AWS region where SES is configured. SES is region-specific, so this may
+  # differ from the region where the stack is deployed.
   SESRegion:
     Type: String
     Default: us-east-1
     Description: Region you have configured SES in (Default us-east-1)
+
+  # S3 bucket for storing the generated Excel report output.
+  # Must exist in the same region as this stack.
   S3Bucket:
     Type: String
     Description: S3 Bucket to store the report in
+
+  # Controls how AWS accounts appear in the report.
+  # "Email" uses the account email; "Name" uses the account display name.
   AccountLabel:
     Type: String
     Default: Email
     Description: Email or Name, default is Email
+
+  # Comma-separated list of AWS Cost Allocation Tags to include in the report.
+  # These tags must be activated in the AWS Billing console first.
   ListOfCostTags:
     Type: String
     Description: Comma seperated list of all Cost Allocation Tags
+
+  # Whether to include the current (incomplete) month in the report.
+  # Set "true" for weekly/daily reports; "false" for monthly end-of-period reports.
   CurrentMonth:
     Type: String
     Description: true | false for if current partial month included
+
+  # Day of month for the CloudWatch Events cron trigger.
+  # Default 6 allows a few days for billing data to settle.
+  # Use 12 to capture refunds and finalized Enterprise Support charges.
   DayOfMonth:
     Type: Number
     Default: 6
     Description: DayOfMonth for Schedule, default 6 - use 12 if you want to report
       refunds and finalised Enterprise Support.
+
 Resources:
+  # ===========================================================================
+  # Lambda Layer - Pre-built Python Dependencies from Public S3
+  # ===========================================================================
+  # Uses a pre-built layer zip from the project's public S3 release bucket.
+  # This zip contains pandas, numpy, xlsxwriter, and requests - all the Python
+  # libraries that lambda.py imports. No local build step needed.
   CostExplorerReportLayer:
     Type: AWS::Serverless::LayerVersion
     Properties:
@@ -40,22 +95,36 @@ Resources:
     Metadata:
       BuildMethod: python3.8
 
+  # ===========================================================================
+  # Lambda Function - Cost Explorer Report Generator
+  # ===========================================================================
+  # Same function configuration as src/sam.yaml, but CodeUri points directly
+  # to a pre-built zip on the public S3 release bucket instead of a local file.
   CostExplorerReport:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: CostExplorerReportLambda
       Description: Function for generating / sending monthly cost report
+      # 256MB memory is needed for pandas/numpy processing of billing data.
       MemorySize: 256
+      # 60-second timeout for report generation across all accounts/tags.
       Timeout: 60
+      # Handler: <filename>.<function> - calls main_handler() in lambda.py
       Handler: lambda.main_handler
+      # Must match the Python version the layer was built with
       Runtime: python3.8
+      # Pre-built function code from the public release bucket (no local build needed)
       CodeUri: s3://aws-cost-explorer-report-release/lambda.zip
+      # Attach the dependency layer so lambda.py can import pandas, numpy, etc.
       Layers:
       - Ref: CostExplorerReportLayer
+      # IAM role granting permissions for CE, Organizations, SES, and S3
       Role:
         Fn::GetAtt:
         - CostExplorerReportLambdaIAMRole
         - Arn
+      # Environment variables control Lambda behavior at runtime.
+      # These are read by lambda.py using os.environ.
       Environment:
         Variables:
           S3_BUCKET:
@@ -72,18 +141,32 @@ Resources:
             Ref: AccountLabel
           CURRENT_MONTH:
             Ref: CurrentMonth
+          # Exclude AWS Support charges by default because Enterprise Support
+          # billing finalizes late in the month, skewing trend data.
           INC_SUPPORT: 'false'
+          # Include tax line items in the report by default.
           INC_TAX: 'true'
+      # CloudWatch Events (cron) trigger that fires monthly at 01:00 UTC
+      # on the configured DayOfMonth.
+      # Cron format: cron(minutes hours day-of-month month day-of-week year)
       Events:
         MonthlyEvent:
           Properties:
             Schedule:
               Fn::Sub: cron(0 1 ${DayOfMonth} * ? *)
           Type: Schedule
+
+  # ===========================================================================
+  # IAM Role - Least-Privilege Execution Role for the Lambda
+  # ===========================================================================
+  # Defines the exact AWS permissions the Lambda function needs at runtime.
+  # The Lambda service assumes this role when executing the function.
   CostExplorerReportLambdaIAMRole:
     Type: AWS::IAM::Role
     Properties:
       Path: /
+      # AWSLambdaBasicExecutionRole is an AWS-managed policy granting permission
+      # to write logs to CloudWatch Logs (required for any Lambda function).
       ManagedPolicyArns:
       - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
       Policies:
@@ -91,25 +174,35 @@ Resources:
         PolicyDocument:
           Version: '2012-10-17'
           Statement:
+          # Cost Explorer API access: allows querying billing data
+          # (GetCostAndUsage, GetReservationCoverage, GetReservationUtilization, etc.)
           - Effect: Allow
             Action:
             - ce:*
             Resource: '*'
+          # Organizations API access: allows listing all accounts in the org
+          # so the report can map account IDs to friendly names/emails.
           - Effect: Allow
             Action:
             - organizations:ListAccounts
             Resource: '*'
+          # SES access: allows sending the cost report via email.
+          # SendRawEmail is needed for sending Excel file attachments.
           - Effect: Allow
             Action:
             - ses:SendEmail
             - ses:SendRawEmail
             Resource: '*'
+          # S3 access: allows uploading the generated Excel report.
+          # Restricted to only the specified bucket for least-privilege security.
           - Effect: Allow
             Action:
             - s3:PutObject
             - s3:PutObjectAcl
             Resource:
               Fn::Sub: arn:aws:s3:::${S3Bucket}/*
+      # Trust policy: allows the Lambda service to assume this role.
+      # Without this, Lambda cannot use the role as its execution role.
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
