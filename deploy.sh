@@ -28,6 +28,8 @@ export AWS_DEFAULT_REGION=us-east-1
 export BUCKET=CHANGEME_THIS_IS_NOT_A_VALID_S3_BUCKET
 
 # Comma-separated list of recipient email addresses for the cost report.
+# Note: This becomes the Lambda's SES_SEND environment variable (mapped through
+# the SAM template parameter "SESSendTo").
 export SES_TO=email@test.com,email2@test.com
 
 # Sender email address. Must be verified in SES (or SES must be out of sandbox mode).

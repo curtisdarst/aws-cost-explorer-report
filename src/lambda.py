@@ -429,6 +429,12 @@ class CostExplorer:
         self.reports.append({'Name':Name,'Data':df, 'Type':type})
             
     def addLinkedReports(self, Name='RI_{}',PaymentOption='PARTIAL_UPFRONT'):
+        """Placeholder for future per-account linked RI reports.
+
+        This method is not yet implemented. It is intended to generate
+        Reserved Instance reports broken down by individual linked accounts
+        in an AWS Organization.
+        """
         pass
             
     def addReport(self, Name="Default",GroupBy=[{"Type": "DIMENSION","Key": "SERVICE"},], 
